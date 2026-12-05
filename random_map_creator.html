@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Random Map Creator</title>
+<style>
+  :root { --road:#d9dce1; --ink:#253247; --green:#e8f1e5; --line:#aeb7c2; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; font-family:Arial, Helvetica, sans-serif; color:var(--ink); background:#f4f6f8; }
+  main { max-width:1000px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:clamp(25px,4vw,36px); }
+  .sub { margin:0 0 22px; color:#667386; }
+  .controls { display:flex; flex-wrap:wrap; align-items:end; gap:14px; padding:16px; background:white; border:1px solid #dfe4e9; border-radius:14px; }
+  label { display:flex; flex-direction:column; gap:6px; font-size:14px; font-weight:700; }
+  select, button { font:inherit; border:1px solid #c8d0d9; border-radius:9px; padding:10px 13px; background:white; color:var(--ink); }
+  button { cursor:pointer; font-weight:700; }
+  button.primary { background:#245b9b; color:white; border-color:#245b9b; }
+  button:hover { filter:brightness(.96); }
+  .check { flex-direction:row; align-items:center; align-self:center; font-weight:500; }
+  .check input { width:18px; height:18px; }
+  .map-wrap { margin-top:20px; padding:16px; background:white; border:1px solid #dfe4e9; border-radius:14px; overflow:auto; }
+  #map { display:grid; position:relative; min-width:440px; border:3px solid #8f99a6; background:var(--road); }
+  .block { min-height:150px; padding:10px; background:var(--green); display:flex; align-items:center; justify-content:center; gap:8px; position:relative; }
+  .block::after { content:""; position:absolute; inset:7px; border:1px dashed #b5c7b0; pointer-events:none; }
+  .building { position:relative; z-index:1; flex:1; min-width:0; min-height:100px; padding:9px 4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; text-align:center; background:#fff; border:2px solid #cbd5df; border-radius:10px; box-shadow:0 2px 4px #26384b12; }
+  .building .emoji { font-size:clamp(25px,4vw,36px); line-height:1; }
+  .building .name { font-size:clamp(12px,1.8vw,15px); font-weight:700; overflow-wrap:anywhere; }
+  .building.start { border:3px solid #e28b22; background:#fff8e9; }
+  .start-dot { position:absolute; z-index:5; width:18px; height:18px; border-radius:50%; background:#e32636; border:2px solid white; box-shadow:0 1px 5px #0006; transform:translate(-50%,-50%); pointer-events:none; }
+  .road-label { margin-top:12px; text-align:center; color:#687486; font-size:13px; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:12px; color:#667386; font-size:13px; }
+  .legend span { display:flex; align-items:center; gap:6px; }
+  .key { width:13px; height:13px; border-radius:50%; background:#e32636; border:2px solid white; box-shadow:0 0 0 1px #b71c2a; }
+  @media print {
+    body { background:white; padding:0; }
+    .controls, .sub, .road-label, .legend { display:none; }
+    .map-wrap { border:0; padding:0; }
+    #map { min-width:0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Random Map Creator</h1>
+  <p class="sub">Create a town map for giving and following directions.</p>
+
+  <section class="controls" aria-label="Map settings">
+    <label>Map size
+      <select id="size">
+        <option value="2x2">2 × 2 blocks</option>
+        <option value="2x3">2 × 3 blocks</option>
+        <option value="3x2">3 × 2 blocks</option>
+        <option value="3x3" selected>3 × 3 blocks</option>
+      </select>
+    </label>
+    <label>Buildings in each block
+      <select id="density">
+        <option value="one">One building</option>
+        <option value="mixed" selected>One or two (random)</option>
+        <option value="two">Two buildings</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="start" checked> Show START</label>
+    <button class="primary" id="generate">Generate map</button>
+    <button id="print">Print map</button>
+  </section>
+
+  <section class="map-wrap">
+    <div id="map" aria-label="Random town map"></div>
+    <div class="road-label">Red dot = starting point (on the street between blocks).</div>
+    <div class="legend"><span><i class="key"></i> Starting point</span><span>Each green square is one city block.</span></div>
+  </section>
+</main>
+<script>
+const places = [
+  ["Hospital","🏥"], ["School","🏫"], ["Library","📚"], ["Zoo","🦁"],
+  ["Park","🌳"], ["Bank","🏦"], ["Hotel","🏨"], ["Museum","🏛️"],
+  ["Restaurant","🍽️"], ["Cafe","☕"], ["Supermarket","🛒"], ["Bakery","🥐"],
+  ["Bookstore","📖"], ["Toy Store","🧸"], ["Post Office","📮"], ["Police Station","🚓"],
+  ["Fire Station","🚒"], ["Train Station","🚉"], ["Bus Stop","🚌"], ["花屋","💐"]
+];
+
+const map = document.getElementById("map");
+const size = document.getElementById("size");
+const density = document.getElementById("density");
+const startToggle = document.getElementById("start");
+
+function shuffle(array) {
+  const a = [...array];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function generate() {
+  const [rows, cols] = size.value.split("x").map(Number);
+  map.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  map.style.gridTemplateRows = `repeat(${rows}, minmax(150px, auto))`;
+  map.style.columnGap = "18px";
+  map.style.rowGap = "18px";
+  map.innerHTML = "";
+
+  const blocks = Array.from({length: rows * cols}, (_, i) => i);
+  const startCol = Math.floor(Math.random() * cols);
+  const shuffledPlaces = shuffle(places);
+  let placeIndex = 0;
+
+  blocks.forEach((blockIndex) => {
+    let count = density.value === "one" ? 1 :
+                density.value === "two" ? 2 :
+                (Math.random() < 0.35 ? 2 : 1);
+
+    const block = document.createElement("div");
+    block.className = "block";
+
+    for (let n = 0; n < count; n++) {
+      const place = shuffledPlaces[placeIndex++ % shuffledPlaces.length];
+      const building = document.createElement("div");
+      building.className = "building";
+
+      const emoji = document.createElement("span");
+      emoji.className = "emoji";
+      emoji.textContent = place[1];
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = place[0];
+      building.append(emoji, name);
+      block.appendChild(building);
+    }
+    map.appendChild(block);
+  });
+
+  if (startToggle.checked) {
+    // Put a red dot in the horizontal street just above the bottom row.
+    // It is centered in the road gap, aligned with a randomly selected bottom block.
+    const bottomBlock = map.children[(rows - 1) * cols + startCol];
+    const mapRect = map.getBoundingClientRect();
+    const blockRect = bottomBlock.getBoundingClientRect();
+    const dot = document.createElement("span");
+    dot.className = "start-dot";
+    dot.setAttribute("aria-label", "Starting point");
+    dot.title = "START";
+    dot.style.left = `${blockRect.left - mapRect.left + blockRect.width / 2}px`;
+    dot.style.top = `${blockRect.top - mapRect.top - 9}px`;
+    map.appendChild(dot);
+  }
+}
+
+document.getElementById("generate").addEventListener("click", generate);
+document.getElementById("print").addEventListener("click", () => window.print());
+size.addEventListener("change", generate);
+density.addEventListener("change", generate);
+startToggle.addEventListener("change", generate);
+generate();
+</script>
+</body>
+</html>
